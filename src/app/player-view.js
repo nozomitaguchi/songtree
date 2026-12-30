@@ -21,7 +21,7 @@ function spoken(seconds) {
 
 const SEEK_KEYS = { ArrowLeft: -5, ArrowDown: -5, ArrowRight: 5, ArrowUp: 5, PageDown: -30, PageUp: 30 };
 
-export function mountPlayerView({ player, tracks, openSong }) {
+export function mountPlayerView({ player, tracks, openSong, warmSong }) {
   const $ = id => document.getElementById(id);
   const root = document.documentElement;
   const bar = $('player');
@@ -90,7 +90,9 @@ export function mountPlayerView({ player, tracks, openSong }) {
       button.disabled = !other;
       button.title = label;
       button.setAttribute('aria-label', label);
-      warmJacket(other);
+      if (!other) continue;
+      warmJacket(other); // the songs on either side are at hand when they are asked for
+      warmSong(other);
     }
     show();
     renderState();

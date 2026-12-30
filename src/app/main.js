@@ -21,7 +21,7 @@ function start() {
   const player = createPlayer({ audio: document.getElementById('audio'), tracks, storage: storage() });
   const sheet = mountSheet({ player, requestClose: () => router.close() });
   const tree = mountTree({ openSong: track => router.open(track), warmSong: sheet.warm });
-  mountPlayerView({ player, tracks, openSong: track => router.open(track) });
+  mountPlayerView({ player, tracks, openSong: track => router.open(track), warmSong: sheet.warm });
   mountMediaSession({ player, tracks });
   const router = mountRouter({ sheet });
 

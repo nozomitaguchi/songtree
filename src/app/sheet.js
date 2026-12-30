@@ -35,6 +35,7 @@ export function mountSheet({ player, requestClose }) {
   const tabs = $('detail-tabs');
   const tabButtons = { lyrics: $('tab-lyrics'), notes: $('tab-notes') };
   const panels = { lyrics: $('lyrics-panel'), notes: $('notes-panel') };
+  const textBox = dialog.querySelector('.sheet-text');
   const bar = $('player');
   const audio = $('audio'); // the bar's place in the page is right before it
 
@@ -77,19 +78,26 @@ export function mountSheet({ player, requestClose }) {
     dialog.dataset.song = '';
     panels.lyrics.replaceChildren();
     panels.notes.replaceChildren();
+    delete textBox.dataset.waiting;
+    if (!song.lyrics && !song.notes) return;
     const asked = performance.now();
+    textBox.dataset.waiting = 'text';
     try {
-      const content = await loadContent();
-      const text = songText(song, content);
-      // The text appears in its own typeface. A slow connection is not waited for.
-      await Promise.race([loadSongFont(text.lyrics + text.notes), new Promise(resolve => setTimeout(resolve, 400))]);
+      const text = songText(song, await loadContent());
       if (track !== song) return; // another song took the sheet meanwhile
       panels.lyrics.innerHTML = text.lyrics;
       panels.notes.innerHTML = text.notes;
       dialog.dataset.song = song.id;
+      // The text takes its place at once, so the sheet does not change its height, but it is
+      // seen only in its own typeface. A slow connection is not waited for.
+      textBox.dataset.waiting = 'typeface';
+      await Promise.race([loadSongFont(text.lyrics + text.notes), new Promise(resolve => setTimeout(resolve, 400))]);
+      if (track !== song) return;
+      delete textBox.dataset.waiting;
       if (performance.now() - asked > 80) run(panels[tab], FADE_IN, { duration: 220, easing: 'ease-out' });
     } catch {
       if (track !== song) return;
+      delete textBox.dataset.waiting;
       for (const panel of Object.values(panels)) {
         const message = document.createElement('p');
         message.className = 'load-failed';

@@ -1106,6 +1106,18 @@ main {
   margin-top: 30px;
 }
 
+/*
+ * A song's text on its way. Nearly every text fills the sheet, so its room is taken right
+ * away. Once it has arrived it is in its place, but unseen until its typeface is there too.
+ */
+.sheet-text[data-waiting="text"] {
+  min-height: 100vh;
+}
+
+.sheet-text[data-waiting="typeface"] .song-markdown {
+  visibility: hidden;
+}
+
 /* The tabs stay in reach while the text scrolls. */
 #detail-tabs {
   position: sticky;

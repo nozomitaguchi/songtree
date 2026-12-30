@@ -214,6 +214,34 @@ describe('a song', { concurrency: true }, () => {
     assert.equal(await page.evaluate(() => document.activeElement.id), 'tab-lyrics');
   });
 
+  test('has its height from the first moment, however late the text and its typeface are', async t => {
+    const page = await visit(t, '', { size: 'phone' });
+    const later = ms => async route => {
+      await new Promise(resolve => setTimeout(resolve, ms));
+      await route.continue().catch(() => {}); // the page may be gone by then
+    };
+    await page.route('**/song-content.json*', later(400));
+    await page.route(/css2\?family=Zen\+Kaku.*wght@300/, later(5000)); // the typeface of lyrics and notes
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    const heights = selector =>
+      page.evaluate(async selector => {
+        const seen = new Set();
+        document.querySelector(selector).click();
+        for (const end = performance.now() + 1100; performance.now() < end; ) {
+          await new Promise(requestAnimationFrame);
+          seen.add(document.querySelector('.sheet').offsetHeight);
+        }
+        return [...seen];
+      }, selector);
+    assert.equal((await heights('.song-row[data-id="supira"] .song-link')).length, 1, 'opening');
+    // The typeface is still on its way: after a moment the text is shown without it.
+    assert.ok(await page.locator('#lyrics-panel').isVisible());
+    await page.locator('#detail-play').click();
+    await becomes(page, { playing: true, bar: 'スピラ' });
+    await atRest(page);
+    assert.equal((await heights('#next-track')).length, 1, 'the next song');
+  });
+
   test('never shows lyrics somebody else wrote', async t => {
     const page = await visit(t, '');
     for (const track of songs.filter(track => !track.lyricsByOwner)) {
