@@ -1,68 +1,80 @@
 # Songtree
 
-nozomitaguchiの曲を、枝分かれする履歴としてたどるサイト。曲が主役。曲名を常時表示し、音源・歌詞・ライナーノーツを開いて楽しむ。曲以外の節目は年の横に短い英語ラベルで表示する。詳しい背景は資料として保持する。
+nozomitaguchiの曲を、枝分かれする履歴としてたどるサイト。曲が主役。曲名を常時表示し、音源・歌詞・Production notesを開いて楽しむ。曲以外の節目は年の横に短い英語ラベルで表示する。
 
-**Public repository / main**。曲の目録・音源・歌詞・Production notesを収録。GitHub Pagesで公開する。
+公開先は https://nozomitaguchi.github.io/songtree/ 。このリポジトリもpublic。
 
-## 起動
+## 動かす
 
-Node.js 18以降。
+Node.js 20.19以降。
 
 ```sh
 npm ci
-npm run build
-npm start
+npm start              # 作って配信し、ファイルを直すと作り直す。http://localhost:3000
+npm run build          # dist/ を作る
+npm run check          # 作って検査する（公開の前にも自動で走る）
+npm run check:browser  # Chromeで実際に操作して確かめる（手元だけ。Playwrightが必要）
 ```
 
-`http://localhost:3000`。サーバーはリモート端末からアクセスできるよう `0.0.0.0` にバインドする。実行環境のポート公開・アクセス制御は別途必要。
+`PORT=8080 npm start` で番号を変えられる。サーバーは `0.0.0.0` で待つので、同じネットワークのスマホからも開ける。
+
+`npm run check:browser` と、下の画像を作るスクリプトは、PlaywrightとChromeを使う。Playwrightはこのプロジェクトの依存に入れていない。別の場所に入れてある場合は `PLAYWRIGHT_FROM=<そのフォルダ>`、Chromeの場所は `CHROME_PATH` で指定する。
+
+## フォルダ
+
+| 場所 | 中身 |
+| --- | --- |
+| `content/songs/<曲ID>/` | 歌詞（`lyrics.md`）とProduction notes（`production-notes.md`） |
+| `data/tracks.json` | 曲の一覧 |
+| `data/history.json` | 経歴の節目と、そこに属する曲の順番 |
+| `src/` | ページのひな形、CSS、ブラウザで動くスクリプト |
+| `public/` | そのまま配信するファイル（音源、ジャケット、アイコン、共有カード） |
+| `scripts/` | サイトを作る・手元で配信する・画像を作る |
+| `tests/` | 検査 |
+| `sources/` | 出典と、画像の元。配信しない |
+| `docs/` | 入力の手順（`CONTENT.md`）とレビューの記録（`DESIGN_REVIEW.md`） |
+| `dist/` | できあがり。`npm run build` が毎回作り直す。手で直さない。Gitにも入れない |
+
+AIが作業する時は、先に [AGENTS.md](AGENTS.md)（本人の指定の記録）を読む。
+
+## 歌詞・ノーツ・曲を直す
+
+歌詞とProduction notesは、GitHubの画面で [曲ごとのMarkdown](content/songs/) を直すだけで公開される。曲を足す手順は [docs/CONTENT.md](docs/CONTENT.md)。
+
+## 公開
+
+`main` に反映すると、GitHub Actions（`.github/workflows/pages.yml`）が作って検査し、`dist/` だけをGitHub Pagesに公開する。検査に落ちた時は公開されず、前の版が残る。
+
+Sites（`.openai/hosting.json`）は本人だけが見られるプレビューで、公開サイトとは別。`dist/` を配信するので、更新の前に `npm run build` をする。GitHubを正本とし、Sitesで直した場合も同じ内容をここへ反映する。
+
+## 画像を作り直す
 
 ```sh
-npm run check
+node scripts/make-share-images.mjs   # 共有カードと、ロック画面用のジャケット
+node scripts/make-icons.mjs          # ファビコンとホーム画面のアイコン
 ```
 
-## 試作
+共有カードは、曲名・ジャケット・年表のその曲のあたりの枝でできている。曲を足した時、曲名や順番を変えた時に古くなり、`npm run build` がどの曲かを知らせる。作り直すまでは前のカードのまま公開できる。トップのカードは、iPadの写真（`sources/share/ipad.jpg`）の画面に、その時の年表をはめ込んで作る。
 
-Gitの履歴に似たツリーで表示する。本人の音楽の歩みを幹とし、高校のRock bandを独立した枝にし、feliceとpatalpを並行する枝にする。曲はコミット風の一覧から詳細を開く。明るい背景で、色だけでなく名前でも枝を区別する。曲は1曲1コミットとして常時表示し、曲以外の情報は年の横の短い英語ラベルで示す。
+## しくみ
 
-約2年間の並行活動を枝の並行として表示。活動終了の表示は行わず、最後の曲の記録まで線を描く。開始・終了の正確な年、同時期の曲順は未確認。線の長さは時間の長さを表さず、patalpを終了や合流として描かない。
+- 年表と曲のページは、作る時にHTMLへ書き出す。スクリプトが動かなくても、曲名の一覧・歌詞・ノーツ・音源を使える。
+- 曲を開くとアドレスが `/songs/<曲ID>/` に変わる。そのアドレスを直接開いても同じ画面になる。以前の `?song=<曲ID>` も使える。
+- 日本語の書体は、その画面に出る文字だけをGoogle Fontsから受け取る（`src/app/fonts.js`）。
+- 音はページに1つだけの `<audio>` で鳴らす（`src/app/player.js`）。画面の各部分はその状態を映すだけなので、2曲が同時に鳴ることはない。
+- 枝の線は、行が実際に置かれた位置から描く（`src/graph.js`）。
 
-経歴と曲に紐づかない「時代のノーツ」は `dist/history.json`、曲のメタデータは `dist/tracks.json`、歌詞とProduction notesは [曲ごとのMarkdown](content/songs/) に置く。曲名が分かっている17曲を登録済み。制作年・同時期内の曲順には未確認項目がある。全17曲のMP3を登録し、曲詳細から直接再生できる。制作順のデータは保持し、画面は新しい記録から古い記録へ並べる。
+## 決めごと
 
-## 管理
+- 原曲の制作時期で並べる。音源化・再制作の時期とは区別する。
+- 年度の仮置きは `dating: inferred`。未確認の年は `null`。年・活動内容・作詞者を推測で確定しない。
+- `lyricsByOwner: true` の曲だけ歌詞を載せる。それ以外は歌詞のファイルを作らない（作るとビルドが止まる）。
+- feliceとpatalpの約2年間は、枝の並行として表示する。同時期の曲順は未確認。線の長さは時間の長さを表さない。活動の終了や合流は描かず、最後の曲まで線を引く。
+- 音源・歌詞・写真は許可されたものだけ追加する。共同制作の場合は、音源を公開してよいかも確認する。
 
-- 原曲の制作時期で並べる。音源化・再制作時期とは区別する。
-- 年度の仮置きは `dating: inferred`。未確認の年は `null`。年・活動内容を推測で確定しない。
-- `lyricsByOwner: true` の曲だけ歌詞を表示する。それ以外はデータに歌詞を入れず、歌詞ボタンも表示しない。
-- 作詞者・作曲者は分ける。共同制作の場合は、音源公開の可否も確認する。
-- 本番公開で非掲載歌詞を配信データに含めない。GitHub Pagesの公開サイトとSitesの非公開プレビューは別々に管理する。
-- 実音源・歌詞・写真は許可されたものだけ追加する。
+## 出典
 
-## ファイル
-
-- `AGENTS.md`：AIによる制作・レビューの指示
-- `docs/CONTENT.md`：曲・経歴の入力手順
-- `docs/DESIGN_REVIEW.md`：レビュー観点と現時点の検証範囲
-- `content/songs/`：曲ごとの歌詞・Production notesの編集用Markdown
-- `dist/`：配信ファイル
-- `scripts/`：起動とチェック
-- `.openai/hosting.json`：本人のみ閲覧できるSitesプレビューの設定
-
-GitHubを正本とする。Sitesで修正した場合も同じソースをGitHubへ反映する。
-
-`sources/` は出典を記録する資料。GitHubリポジトリでは公開されるが、Pagesの配信はdistのみ。felice以外の13曲は本人の作詞作曲と確認済み。取得した歌詞を配信する。feliceは曲名・リンク・音源のみを収録し、歌詞を掲載しない。
-
-書体と共通枠はポートフォリオに統一（Quicksand / Zen Kaku Gothic New、同じロゴ・SNS・明るい背景・中央揃えのフッター）。スマホのヘッダーは1段。
-
-ヘッダーはポートフォリオのアイコンとSongtree by nozomitaguchiを左揃えの1行に配置。登録音源は詳細の「再生」から直接再生し、固定プレイヤーは曲名・再生操作・閉じる操作に絞る。再生失敗は表示する。
-
-Production notesは本人のポートフォリオにある8曲の本文を転記。原文の出典URL・GitHub blob SHAをtracks.jsonに記録し、転記前のノーツ本文をsources/production-notes.jsonに保存。編集は `content/songs/<曲ID>/production-notes.md` で行う。未掲載曲のノーツは創作しない。
-
-最新ヘッダーはポートフォリオのアイコンと、Songtree by nozomitaguchiを隣り合わせの1行で表示。
-
-## GitHub Pages
-
-GitHubのSettings → PagesでSourceをGitHub Actionsに設定。mainへのpushまたはActionsの手動実行で検証し、distだけを公開する。公開URLはhttps://nozomitaguchi.github.io/songtree/。Sitesは非公開プレビューとして維持。
-
-## ジャケット
-
-全17曲の詳細・再生中プレイヤー・曲別共有カードにジャケットを設定。既存8曲はポートフォリオの画像を再利用し、未制作9曲は同じ淡い水彩と紙質感で追加。`sources/jackets/prompts.json`に制作意図、`originals.json`に既存画像の出典を記録。feliceはタイトルのみを起点とし、歌詞は非掲載を維持。
+- 歌詞は本人のSunoのページから（`sources/suno-lyrics.json`）。feliceの歌詞は取得していない。
+- Production notesのうち8曲は、本人のポートフォリオの本文を転記した。元のURLは `data/tracks.json`、転記した時の本文は `sources/production-notes.json`。
+- ジャケットは、8曲がポートフォリオの画像、ほかはタイトルなどをもとに同じ水彩の調子で作ったもの（`sources/jackets/`）。
+- 書体・ヘッダー・フッター・配色はポートフォリオに合わせている（Quicksand / Zen Kaku Gothic New）。
