@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ja" class="no-js">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<base href="{{base}}">
+<script>if(window.HTMLDialogElement)document.documentElement.className='js'</script>
+{{head}}
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+{{fontLinks}}
+<link rel="stylesheet" href="styles.css?v={{version}}">
+{{modulePreloads}}
+<script type="module" src="app/main.js?v={{version}}"></script>
+</head>
+<body class="{{pageClass}}">
+<a class="skip" href="#history">音楽の履歴へ</a>
+
+<header class="site-header">
+  <div class="header-brand">
+    <a class="header-logo" href="https://nozomitaguchi.github.io/" aria-label="nozomitaguchiのポートフォリオへ"><img src="assets/logo.webp" alt="" width="48" height="48"></a>
+    <{{brandTag}} class="site-title">Songtree</{{brandTag}}>
+  </div>
+  <nav class="site-nav" aria-label="外部リンク">
+    <a target="_blank" rel="noopener noreferrer" class="brand-link brand-x" href="https://x.com/nozomitaguchi" aria-label="X">
+      <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4.5 4h3.9l4.4 6 5-6h1.8l-5.9 7.1 6.3 8.9h-3.9l-4.8-6.7L5.7 20H3.9l6.5-7.8L4.5 4Zm2.7 1.3 9.6 13.4h.9L8.1 5.3h-.9Z"/></svg></span>
+    </a>
+    <a target="_blank" rel="noopener noreferrer" class="brand-link brand-facebook" href="https://www.facebook.com/nozomi.taguchi" aria-label="Facebook">
+      <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14.4 8.2V6.8c0-.7.5-1 1.2-1h1.8V3h-2.6c-2.8 0-4.3 1.6-4.3 4.2v1H8v3.1h2.5V21h3.9v-9.7H17l.4-3.1h-3Z"/></svg></span>
+    </a>
+    <a target="_blank" rel="noopener noreferrer" class="brand-link brand-instagram" href="https://www.instagram.com/nozomitaguchi/" aria-label="Instagram">
+      <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4.2" y="4.2" width="15.6" height="15.6" rx="4.7"/><circle cx="12" cy="12" r="3.8"/><circle cx="16.6" cy="7.4" r="1"/></svg></span>
+    </a>
+  </nav>
+</header>
+
+<main>
+  {{notice}}
+  <section id="history" aria-label="音楽の年表">
+    <div id="tree" class="tree">
+      <svg id="graph" aria-hidden="true" focusable="false"></svg>
+      <ol id="history-list" role="list">
+{{rows}}
+      </ol>
+    </div>
+    <script>{{graphScript}}</script>
+  </section>
+</main>
+
+<footer class="site-footer"><span>© 2026 nozomitaguchi</span></footer>
+
+<div id="player" class="player" role="region" aria-label="プレイヤー" hidden>
+  <button id="player-open" class="player-info" type="button">
+    <img id="playing-jacket" width="44" height="44" alt="" hidden>
+    <span class="player-copy"><strong id="playing-title"></strong><span id="audio-status" role="status" hidden></span></span>
+  </button>
+  <div class="player-transport">
+    <button id="previous-track" class="icon-button" type="button" aria-label="前の曲" title="前の曲" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M18 5 8 12l10 7Z"/></svg></button>
+    <button id="toggle-play" class="icon-button play-toggle" type="button" aria-label="再生" data-state="paused"><svg class="play-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 11 7-11 7Z"/></svg><svg class="pause-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg><span class="spinner" aria-hidden="true"></span></button>
+    <button id="next-track" class="icon-button" type="button" aria-label="次の曲" title="次の曲" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 5v14M6 5l10 7-10 7Z"/></svg></button>
+  </div>
+  <div class="player-seek">
+    <span id="time-current" class="player-time" aria-hidden="true">0:00</span>
+    <input id="seek" class="slider" type="range" min="0" max="0" step="any" value="0" aria-label="再生位置" disabled>
+    <span id="time-total" class="player-time" aria-hidden="true">0:00</span>
+  </div>
+  <div class="player-volume">
+    <button id="toggle-mute" class="icon-button" type="button" aria-label="消音" aria-pressed="false"><svg class="volume-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4Z"/><path class="volume-wave" d="M15.5 8.8a4.5 4.5 0 0 1 0 6.4M18 6.3a8 8 0 0 1 0 11.4"/><path class="volume-cross" d="m16 9.5 5 5m0-5-5 5"/></svg></button>
+    <input id="volume" class="slider" type="range" min="0" max="1" step="0.05" value="1" aria-label="音量">
+  </div>
+  <label class="audio-upload" hidden>手元の音源で試す<input id="audio-file" type="file" accept="audio/*"></label>
+  <button id="close-player" class="icon-button" type="button" aria-label="プレイヤーを閉じる"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+  <p class="upload-note" hidden>選択した音源はこの端末内で再生され、サーバーには送信されません。</p>
+</div>
+<audio id="audio" preload="metadata"></audio>
+
+<dialog id="detail" class="{{detailClass}}" aria-labelledby="detail-title" data-branch="{{detailBranch}}" data-song="{{detailSong}}"{{detailOpen}}>
+  <div class="scrim"></div>
+  <div class="sheet">
+    <a id="close-detail" class="icon-button sheet-close" href="./" aria-label="曲の詳細を閉じる"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></a>
+    <div id="sheet-scroll" class="sheet-scroll">
+      <div class="sheet-head">
+        <div class="detail-heading">
+          <img id="detail-jacket" width="128" height="128" alt="{{detailJacketAlt}}"{{detailJacketSrc}}>
+          <div>
+            <{{detailTitleTag}} id="detail-title" tabindex="-1">{{detailTitle}}</{{detailTitleTag}}>
+            <div id="credits" class="credit-tags">{{detailCredits}}</div>
+          </div>
+        </div>
+        <div class="detail-actions">
+          <button id="detail-play" class="detail-icon play-toggle" type="button" aria-label="再生" title="再生" data-state="paused"{{detailPlayHidden}}><svg class="play-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 11 7-11 7Z"/></svg><svg class="pause-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg><span class="spinner" aria-hidden="true"></span></button>
+          <button id="detail-share" class="detail-icon" type="button" aria-label="リンクをコピー" title="リンクをコピー"><svg class="copy-symbol" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg><svg class="copied-symbol" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></button>
+          <span id="share-status" class="sr-only" role="status"></span>
+          {{detailNoScriptAudio}}
+        </div>
+        <input id="share-url" type="url" readonly hidden aria-label="曲の共有URL">
+      </div>
+      <div class="sheet-text">
+        <div id="detail-tabs" role="tablist" aria-label="曲の情報"{{detailTabsHidden}}>
+          <button id="tab-lyrics" type="button" role="tab" aria-controls="lyrics-panel" aria-selected="{{lyricsSelected}}"{{lyricsTabIndex}}>歌詞</button>
+          <button id="tab-notes" type="button" role="tab" aria-controls="notes-panel" aria-selected="{{notesSelected}}"{{notesTabIndex}}>Production notes</button>
+          <span class="tab-marker" aria-hidden="true"></span>
+        </div>
+        <section id="lyrics-panel" class="song-markdown" role="tabpanel" aria-labelledby="tab-lyrics"{{lyricsHidden}}>{{detailLyrics}}</section>
+        <section id="notes-panel" class="song-markdown" role="tabpanel" aria-labelledby="tab-notes"{{notesHidden}}>{{detailNotes}}</section>
+      </div>
+    </div>
+  </div>
+</dialog>
+
+<script type="application/json" id="songtree-data">{{data}}</script>
+</body>
+</html>
