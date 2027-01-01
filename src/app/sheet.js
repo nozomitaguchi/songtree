@@ -6,6 +6,7 @@
 import { loadContent, songUrl } from './data.js';
 import { loadSongFont } from './fonts.js';
 import { setJacket } from './jackets.js';
+import { mountLyrics } from './lyrics.js';
 import { EASE_IN, run, stop } from './motion.js';
 
 const LOAD_FAILED = '歌詞とノーツを読み込めませんでした。接続を確認して、もう一度開いてください。';
@@ -46,6 +47,17 @@ export function mountSheet({ player, requestClose }) {
   let tab = 'lyrics';
   let copiedTimer = 0;
 
+  const lyrics = mountLyrics({
+    player,
+    song: () => dialog.dataset.song,
+    panel: panels.lyrics,
+    sheet,
+    scroller,
+    head: dialog.querySelector('.sheet-head'),
+    tabs,
+    pinnedAt,
+  });
+
   // ---- content
 
   function creditTag(text) {
@@ -74,7 +86,10 @@ export function mountSheet({ player, requestClose }) {
 
   /** Puts the song's lyrics and notes on the sheet, fetching them on first need. */
   async function fill(song) {
-    if (dialog.dataset.song === song.id) return; // already there, e.g. on the song's own page
+    if (dialog.dataset.song === song.id) {
+      lyrics.read();
+      return; // already there, e.g. on the song's own page
+    }
     dialog.dataset.song = '';
     panels.lyrics.replaceChildren();
     panels.notes.replaceChildren();
@@ -88,6 +103,7 @@ export function mountSheet({ player, requestClose }) {
       panels.lyrics.innerHTML = text.lyrics;
       panels.notes.innerHTML = text.notes;
       dialog.dataset.song = song.id;
+      lyrics.read();
       // The text takes its place at once, so the sheet does not change its height, but it is
       // seen only in its own typeface. A slow connection is not waited for.
       textBox.dataset.waiting = 'typeface';
@@ -201,15 +217,18 @@ export function mountSheet({ player, requestClose }) {
     placeMarker();
   }
 
+  /** How far the sheet is scrolled when the tabs reach its top, with the text right below them. */
+  function pinnedAt() {
+    return panels[tab].offsetTop - tabs.offsetHeight - parseFloat(getComputedStyle(tabs).marginBottom);
+  }
+
   /** The visitor chose a tab. */
   function chooseTab(name) {
     if (name === tab) return;
     selectTab(name);
     // If the tabs are pinned at the top, the new text starts right below them.
-    const panel = panels[name];
-    const pinnedAt = panel.offsetTop - tabs.offsetHeight - parseFloat(getComputedStyle(tabs).marginBottom);
-    if (scroller.scrollTop > pinnedAt) scroller.scrollTop = pinnedAt;
-    run(panel, FADE_IN, { duration: 220, easing: 'ease-out' });
+    scroller.scrollTop = Math.min(scroller.scrollTop, pinnedAt());
+    run(panels[name], FADE_IN, { duration: 220, easing: 'ease-out' });
   }
 
   for (const [name, button] of Object.entries(tabButtons)) {

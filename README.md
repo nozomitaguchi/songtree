@@ -24,11 +24,11 @@ npm run check:browser  # Chromeで実際に操作して確かめる（手元だ�
 
 | 場所 | 中身 |
 | --- | --- |
-| `content/songs/<曲ID>/` | 歌詞（`lyrics.md`）とProduction notes（`production-notes.md`） |
+| `content/songs/<曲ID>/` | 歌詞（`lyrics.md`）とProduction notes（`production-notes.md`）。`lyrics.lrc` は行ごとの歌う時間 |
 | `data/tracks.json` | 曲の一覧 |
 | `data/history.json` | 経歴の節目と、そこに属する曲の順番 |
 | `src/` | ページのひな形、CSS、ブラウザで動くスクリプト |
-| `public/` | そのまま配信するファイル（音源、ジャケット、アイコン、共有カード） |
+| `public/` | 配信するファイル（音源、ジャケット、アイコン、共有カード）。音源のほかは、そのまま配信する |
 | `scripts/` | サイトを作る・手元で配信する・画像を作る |
 | `tests/` | 検査 |
 | `sources/` | 出典と、画像の元。配信しない |
@@ -39,7 +39,7 @@ AIが作業する時は、先に [AGENTS.md](AGENTS.md)（本人の指定の記�
 
 ## 歌詞・ノーツ・曲を直す
 
-歌詞とProduction notesは、GitHubの画面で [曲ごとのMarkdown](content/songs/) を直すだけで公開される。曲を足す手順は [docs/CONTENT.md](docs/CONTENT.md)。
+歌詞とProduction notesは、GitHubの画面で [曲ごとのMarkdown](content/songs/) を直すだけで公開される。歌う時間（`lyrics.lrc`）は一緒に直さなくてよい。曲を足す手順は [docs/CONTENT.md](docs/CONTENT.md)。
 
 ## 公開
 
@@ -62,6 +62,8 @@ node scripts/make-icons.mjs          # ファビコンとホーム画面のア�
 - 曲を開くとアドレスが `/songs/<曲ID>/` に変わる。そのアドレスを直接開いても同じ画面になる。以前の `?song=<曲ID>` も使える。
 - 日本語の書体は、その画面に出る文字だけをGoogle Fontsから受け取る（`src/app/fonts.js`）。
 - 音はページに1つだけの `<audio>` で鳴らす（`src/app/player.js`）。画面の各部分はその状態を映すだけなので、2曲が同時に鳴ることはない。
+- 再生中は、歌っている行が光る（`src/app/lyrics.js`）。時間は `lyrics.lrc` にあり、作る時に `lyrics.md` の行と言葉で突き合わせる（`scripts/lib/timing.mjs`）。歌詞を直しても、似ている行には時間がつく。つかない行は光らないだけで、公開は止まらない。
+- 音源は、音を変えずに包みなおして配信する（`scripts/lib/mp3.mjs`）。ファイルに埋め込まれた歌詞と絵を外し、歌詞が光る曲は、再生位置を動かしても時間がずれない並びにする。
 - 枝の線は、行が実際に置かれた位置から描く（`src/graph.js`）。
 
 ## 決めごと

@@ -8,6 +8,9 @@ export const EASE_IN = 'cubic-bezier(0.5, 0, 0.75, 0)';
 
 const running = new WeakMap();
 
+/** Whether something `run` started on the element is still on its way. */
+export const moving = element => running.has(element);
+
 /** Ends whatever `run` started on the element and removes its effect. */
 export function stop(element) {
   running.get(element)?.cancel();

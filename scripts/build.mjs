@@ -7,11 +7,12 @@
 //
 // dist/ is only ever written by this script. Do not edit it by hand.
 import { createHash } from 'node:crypto';
-import { cp, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { access, cp, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { QUICKSAND_URL, fontUrl, songFontUrl } from '../src/app/fonts.js';
 import { escapeHtml, homeHead, missingHead, site, sitemap, songHead, webManifest } from './lib/head.mjs';
 import { renderSongContent } from './lib/markdown.mjs';
+import { serveRecording } from './lib/mp3.mjs';
 import { detailValues, fill, runtimeData, treeRows } from './lib/render.mjs';
 import { RECORD, coverPath, fingerprint, sharePath } from './lib/share.mjs';
 import { eventLabel, makeRows } from './lib/timeline.mjs';
@@ -74,7 +75,27 @@ async function write(outDir) {
   const read = path => readFile(new URL(path, root), 'utf8');
   const tracks = JSON.parse(await read('data/tracks.json'));
   const events = JSON.parse(await read('data/history.json'));
-  const content = await renderSongContent(tracks);
+  const files = async folder =>
+    (await readdir(new URL(`public/${folder}/`, root), { withFileTypes: true }))
+      .filter(entry => entry.isFile())
+      .map(entry => `${folder}/${entry.name}`);
+
+  // Things that need attention but never hold up the site are reported, not thrown.
+  const notices = [];
+
+  // The same sound in a file that suits the page, see lib/mp3.mjs.
+  const recordings = new Map(); // path → { bytes, seconds, drift }
+  const lengths = {}; // track id → seconds
+  for (const path of (await files('audio')).filter(path => path.endsWith('.mp3'))) {
+    const id = path.slice('audio/'.length, -'.mp3'.length);
+    const timed = await access(new URL(`content/songs/${id}/lyrics.lrc`, root)).then(() => true, () => false);
+    const recording = serveRecording(await readFile(new URL(`public/${path}`, root)), { steady: timed });
+    if (timed && recording.drift === null) notices.push(`${id}: after a jump in the song, its lyrics may be a moment off`);
+    recordings.set(path, recording);
+    lengths[id] = recording.seconds;
+  }
+
+  const content = await renderSongContent(tracks, { lengths, notices });
   const rows = makeRows(events, tracks);
   const placed = new Set(rows.filter(row => row.kind === 'song').map(row => row.track.id));
   const unplaced = tracks.filter(track => !placed.has(track.id)).map(track => track.id);
@@ -99,10 +120,6 @@ async function write(outDir) {
     if (!marks.has(path)) throw new Error(`No file for ${path}`);
     return `${path}?v=${marks.get(path)}`;
   };
-  const files = async folder =>
-    (await readdir(new URL(`public/${folder}/`, root), { withFileTypes: true }))
-      .filter(entry => entry.isFile())
-      .map(entry => `${folder}/${entry.name}`);
   for (const path of [...(await files('assets')), ...(await files('share'))]) {
     marks.set(path, hash(await readFile(new URL(`public/${path}`, root))));
   }
@@ -117,6 +134,7 @@ async function write(outDir) {
 
   await mkdir(new URL('app/', outDir), { recursive: true });
   await cp(new URL('public/', root), outDir, { recursive: true });
+  for (const [path, { bytes }] of recordings) await writeFile(new URL(path, outDir), bytes);
   await writeFile(new URL('styles.css', outDir), styles);
   for (const [name, source] of modules) {
     await writeFile(new URL(`app/${name}`, outDir), stampImports(source, version, name));
@@ -187,13 +205,14 @@ async function write(outDir) {
   const current = track =>
     cardOf(track) && coverOf(track) && jacketOf(track) === track.jacketDisplayUrl && record[track.id] === fingerprint(rows, track);
   const staleCards = listed.filter(track => !current(track)).map(track => track.id);
-  return { tracks, events, rows, content, version, staleCards };
+  if (staleCards.length) {
+    notices.push(`Share pictures are out of date: ${staleCards.join(', ')}. Run node scripts/make-share-images.mjs.`);
+  }
+  return { tracks, events, rows, content, version, notices };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const { tracks, version, staleCards } = await build();
+  const { tracks, version, notices } = await build();
   console.log(`Built the tree and ${tracks.length} song pages into dist/ (version ${version}).`);
-  if (staleCards.length) {
-    console.warn(`Share pictures are out of date: ${staleCards.join(', ')}. Run node scripts/make-share-images.mjs.`);
-  }
+  for (const notice of notices) console.warn(notice);
 }

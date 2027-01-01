@@ -26,6 +26,9 @@
   --felice: #7d6f5e;
   --patalp: #65717d;
 
+  /* The light on the line being sung. */
+  --light: rgba(255, 205, 96, 0.22);
+
   --blue: #35657f;
   --blue-soft: #dce8ef;
   --red: #a85a4d;
@@ -1212,6 +1215,29 @@ main {
   .song-markdown {
     text-wrap: pretty;
   }
+}
+
+/*
+ * The line being sung stands in a soft light, and the others step back a little while it
+ * does. Paused, the light marks the place; between the verses the lyrics are as always.
+ * A line lights up quickly and goes out slowly.
+ */
+.line {
+  border-radius: 8px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  transition: color 500ms ease-out, background-color 500ms ease-out, box-shadow 500ms ease-out;
+}
+
+[data-following] .line {
+  color: var(--muted);
+}
+
+.line[data-lit] {
+  background-color: var(--light);
+  box-shadow: 0 0 16px 9px var(--light);
+  color: inherit;
+  transition-duration: 300ms;
 }
 
 .song-markdown > :first-child {

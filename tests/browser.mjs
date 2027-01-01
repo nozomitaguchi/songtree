@@ -269,6 +269,207 @@ describe('a song', { concurrency: true }, () => {
   });
 });
 
+describe('the lyrics follow the song', { concurrency: true }, () => {
+  /** When each line is heard, as the build wrote it onto the page. The tests go by that, whatever the words are. */
+  const sung = page =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('#lyrics-panel .line')].map(line => line.dataset.sung.split(' ')[0].split('-').map(Number)),
+    );
+  const jump = (page, time) => page.evaluate(time => (document.getElementById('audio').currentTime = time), time);
+  /** Waits until this line, counted from 0, is the only one in the light. -1: no line is. */
+  const lights = (page, index) =>
+    page.waitForFunction(index => {
+      const lines = [...document.querySelectorAll('#lyrics-panel .line')];
+      const lit = lines.filter(line => 'lit' in line.dataset);
+      return lit.length < 2 && lines.indexOf(lit[0]) === index;
+    }, index);
+  /** Waits until this line is lit and can be read: below the tabs, above the lower edge, between the sides. */
+  async function readable(page, index) {
+    await lights(page, index);
+    await atRest(page);
+    await page.waitForFunction(index => {
+      const box = element => element.getBoundingClientRect();
+      const line = document.querySelectorAll('#lyrics-panel .line')[index];
+      const { top, bottom, left, right } = box(line);
+      const view = box(document.getElementById('sheet-scroll'));
+      const upper = Math.max(view.top, box(document.getElementById('detail-tabs')).bottom);
+      return 'lit' in line.dataset && top >= upper && bottom <= view.bottom && left >= view.left && right <= view.right;
+    }, index);
+  }
+  const scrolled = page => page.evaluate(() => document.getElementById('sheet-scroll').scrollTop);
+  const following = page => page.evaluate(() => document.getElementById('lyrics-panel').hasAttribute('data-following'));
+
+  const ID = 'kataguruma';
+  /** A visitor who listens to a song with its sheet open. */
+  async function listen(t, options) {
+    const page = await visit(t, `songs/${ID}/`, options);
+    await page.locator('#detail-play').click();
+    await becomes(page, { playing: true, sheet: song(ID).title });
+    await page.waitForFunction(() => document.getElementById('audio').duration > 0);
+    return { page, times: await sung(page) };
+  }
+
+  test('a line lights up when it is sung, not before and not after', async t => {
+    const { page, times } = await listen(t);
+    await lights(page, -1);
+    await page.evaluate(() => {
+      window.seen = [];
+      new MutationObserver(changes => {
+        for (const { target } of changes) if ('lit' in target.dataset) window.seen.push(document.getElementById('audio').currentTime);
+      }).observe(document.getElementById('lyrics-panel'), { subtree: true, attributeFilter: ['data-lit'] });
+    });
+    for (const index of [0, 1, 2]) {
+      await jump(page, times[index][0] - 1);
+      await lights(page, index - 1);
+      await lights(page, index);
+      const off = (await page.evaluate(() => window.seen.at(-1))) - times[index][0];
+      assert.ok(Math.abs(off) < 0.35, `line ${index}: ${off.toFixed(2)} s off`);
+    }
+    await atRest(page);
+    const looks = await page.evaluate(() => {
+      const look = element => (({ color, backgroundColor }) => ({ color, backgroundColor }))(getComputedStyle(element));
+      const lines = [...document.querySelectorAll('#lyrics-panel .line')];
+      return { lit: look(lines[2]), others: lines.filter((line, index) => index !== 2).map(look), text: look(document.querySelector('.sheet')) };
+    });
+    assert.equal(looks.lit.color, looks.text.color);
+    for (const other of looks.others) {
+      assert.equal(other.backgroundColor, 'rgba(0, 0, 0, 0)');
+      assert.notEqual(other.color, looks.lit.color);
+    }
+    assert.notEqual(looks.lit.backgroundColor, 'rgba(0, 0, 0, 0)');
+  });
+
+  test('the light goes out between the verses, and marks the place while the song is paused', async t => {
+    const { page, times } = await listen(t);
+    const last = times.findIndex(([, to], index) => times[index + 1]?.[0] - to > 8);
+    await jump(page, times[last][1] + 3);
+    await lights(page, -1);
+    assert.equal(await following(page), false);
+    await jump(page, times[last + 1][0] + 0.3);
+    await lights(page, last + 1);
+    assert.equal(await following(page), true);
+    await page.locator('#toggle-play').click();
+    await page.waitForFunction(() => !document.getElementById('lyrics-panel').hasAttribute('data-following'));
+    await lights(page, last + 1);
+    await jump(page, times.at(-2)[0] + 0.3);
+    await readable(page, times.length - 2);
+  });
+
+  for (const size of Object.keys(SIZES)) {
+    test(`the line that is sung can always be read (${size})`, async t => {
+      const { page, times } = await listen(t, { size });
+      const places = [];
+      for (const part of [0.1, 0.35, 0.6, 1, 0.25]) {
+        const index = Math.round(part * (times.length - 1));
+        await jump(page, times[index][0] + 0.3);
+        await readable(page, index);
+        places.push([index, await scrolled(page)]);
+      }
+      // A jump while the sheet is still on its way leads to the same place.
+      const [[index, place], [, before]] = places.slice(2);
+      await jump(page, times.at(-1)[0] + 0.3);
+      await page.waitForFunction(before => document.getElementById('sheet-scroll').scrollTop === before, before);
+      await jump(page, times[index][0] + 0.3);
+      await readable(page, index);
+      assert.ok(Math.abs((await scrolled(page)) - place) < 2);
+      // So too when the sheet is opened in the middle of the song, and when the phone is turned.
+      await page.locator('#close-detail').click();
+      await becomes(page, closed);
+      await atRest(page);
+      const late = times.length - 3;
+      await jump(page, times[late][0] + 0.3);
+      await page.locator('#player-open').click();
+      await becomes(page, { sheet: song(ID).title, modal: true });
+      await readable(page, late);
+      await jump(page, times[late][0] + 0.3);
+      await readable(page, late);
+      const { width, height } = page.viewportSize();
+      await page.setViewportSize({ width: height, height: width });
+      await readable(page, late);
+    });
+  }
+
+  test('the sheet does not run away from a visitor who reads elsewhere', async t => {
+    const { page, times } = await listen(t);
+    const index = Math.round(times.length * 0.6);
+    await jump(page, times[index - 1][0] + 0.3);
+    await readable(page, index - 1);
+    assert.ok((await scrolled(page)) > 0);
+    await page.mouse.move(640, 400);
+    await page.mouse.wheel(0, -5000);
+    await page.waitForFunction(() => document.getElementById('sheet-scroll').scrollTop === 0);
+    await lights(page, index);
+    await page.waitForTimeout(500);
+    assert.equal(await scrolled(page), 0);
+    // Choosing another moment of the song is a wish to see that one, also while it is paused.
+    await page.locator('#toggle-play').click();
+    await becomes(page, { playing: false });
+    await page.waitForTimeout(2500);
+    await jump(page, times[index][0] + 3);
+    await page.locator('#toggle-play').click();
+    await readable(page, index);
+  });
+
+  test('another song on the sheet stays as it is, and so does the other tab', async t => {
+    const { page, times } = await listen(t);
+    await jump(page, times.at(-1)[0] + 0.3);
+    await page.locator('#tab-notes').click();
+    await atRest(page);
+    const place = await scrolled(page);
+    await jump(page, times[1][0] + 0.3);
+    await page.waitForTimeout(400);
+    assert.equal(await scrolled(page), place);
+    await page.locator('#tab-lyrics').click();
+    await lights(page, 1);
+
+    await page.keyboard.press('Escape');
+    await becomes(page, closed);
+    await atRest(page);
+    await row(page, 'supira').click();
+    await becomes(page, { sheet: 'スピラ', playing: true, bar: song(ID).title });
+    await page.waitForFunction(() => document.querySelector('#lyrics-panel .line'));
+    await page.waitForTimeout(400);
+    await lights(page, -1);
+    assert.equal(await following(page), false);
+    assert.equal(await scrolled(page), 0);
+  });
+
+  test('when less motion is asked for, there is the light and no gliding', async t => {
+    const { page, times } = await listen(t, { reducedMotion: 'reduce' });
+    for (const part of [0.5, 1]) {
+      const index = Math.round(part * (times.length - 1));
+      await jump(page, times[index][0] + 0.3);
+      await lights(page, index);
+      const moving = await page.evaluate(() => {
+        const timings = document.getAnimations().map(animation => animation.effect.getTiming());
+        return timings.filter(({ duration, iterations }) => duration > 1 && iterations < Infinity).length; // the ring of waiting may turn
+      });
+      assert.equal(moving, 0);
+      await readable(page, index);
+    }
+  });
+
+  test('lyrics without times are there to be read, as ever', async t => {
+    const page = await visit(t, '');
+    await page.route('**/song-content.json*', async route => {
+      const response = await route.fetch();
+      await route.fulfill({ response, body: (await response.text()).replace(/ data-sung=\\"[^"]*\\"/g, '') });
+    });
+    await page.reload();
+    await row(page, ID).click();
+    await becomes(page, { sheet: song(ID).title });
+    await atRest(page);
+    await page.locator('#detail-play').click();
+    await becomes(page, { playing: true });
+    await jump(page, 60);
+    await page.waitForTimeout(400);
+    assert.equal(await page.locator('#lyrics-panel [data-sung]').count(), 0);
+    await lights(page, -1);
+    assert.equal(await following(page), false);
+    assert.equal(await scrolled(page), 0);
+  });
+});
+
 describe('the player', { concurrency: true }, () => {
   const seekToEnd = async page => {
     await page.waitForFunction(() => document.getElementById('audio').duration > 0);

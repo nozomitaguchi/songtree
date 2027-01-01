@@ -6,7 +6,7 @@ import { before, describe, test } from 'node:test';
 import { HOME_TITLE, songTitle } from '../src/app/titles.js';
 import { build } from '../scripts/build.mjs';
 import { escapeHtml, site } from '../scripts/lib/head.mjs';
-import { renderSongContent } from '../scripts/lib/markdown.mjs';
+import { renderLyrics, renderSongContent } from '../scripts/lib/markdown.mjs';
 
 const root = new URL('../', import.meta.url);
 const dist = path => new URL(`dist/${path}`, root);
@@ -22,7 +22,7 @@ const pages = new Map(); // track id → HTML
 
 before(async () => {
   await build();
-  content = await renderSongContent(tracks);
+  content = JSON.parse(await text('song-content.json'));
   home = await text('index.html');
   for (const track of tracks) pages.set(track.id, await text(`songs/${track.id}/index.html`));
 });
@@ -71,7 +71,18 @@ describe('the data', () => {
 
 describe('lyrics and Production notes', () => {
   test('the published texts are the Markdown files', async () => {
-    assert.deepEqual(JSON.parse(await text('song-content.json')), { ...content });
+    assert.deepEqual(Object.keys(content), tracks.map(track => track.id));
+    for (const [id, { lyrics, notes }] of Object.entries(content)) {
+      const source = name => readFile(new URL(`content/songs/${id}/${name}.md`, root), 'utf8').catch(() => '');
+      // Only the marks of the lines, which say when each is sung, are not in the Markdown.
+      assert.equal(lyrics.replace(/<\/?span[^>]*>/g, ''), renderLyrics(await source('lyrics')).html, id);
+      assert.equal(notes, renderLyrics(await source('production-notes')).html, id);
+    }
+  });
+
+  test('a file with lyrics by somebody else stops the build', async () => {
+    const track = tracks.find(track => content[track.id].lyrics);
+    await assert.rejects(renderSongContent([{ ...track, lyricsByOwner: false }]), /only allowed for owner-written lyrics/);
   });
 
   test('lyrics by somebody else are nowhere on the site', async () => {
