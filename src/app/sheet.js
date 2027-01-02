@@ -1,4 +1,4 @@
-// The sheet of one song: jacket, title, play, copy link, lyrics and Production notes.
+// The sheet of one song: jacket, title, play, copy link, lyrics, Production notes and video.
 // Opening a song never starts it. While a song plays the sheet stays open, so the
 // lyrics can be read along; the player bar is moved into the dialog for that time,
 // because everything outside a modal dialog cannot be used.
@@ -7,7 +7,11 @@ import { loadContent, songUrl } from './data.js';
 import { loadSongFont } from './fonts.js';
 import { setJacket } from './jackets.js';
 import { mountLyrics } from './lyrics.js';
-import { EASE_IN, run, stop } from './motion.js';
+import { EASE_IN, EASE_OUT, moveFrom, run, stop } from './motion.js';
+import { mountVideo } from './video.js';
+
+// What a song may have to read and to watch, in the order of the tabs.
+const PARTS = ['lyrics', 'notes', 'youtube'];
 
 const LOAD_FAILED = '歌詞とノーツを読み込めませんでした。接続を確認して、もう一度開いてください。';
 const SHEET_IN = [{ opacity: 0, transform: 'translateY(18px) scale(0.985)' }, { opacity: 1, transform: 'none' }];
@@ -34,8 +38,9 @@ export function mountSheet({ player, requestClose }) {
   const shareStatus = $('share-status');
   const shareUrl = $('share-url');
   const tabs = $('detail-tabs');
-  const tabButtons = { lyrics: $('tab-lyrics'), notes: $('tab-notes') };
-  const panels = { lyrics: $('lyrics-panel'), notes: $('notes-panel') };
+  const tabButtons = Object.fromEntries(PARTS.map(name => [name, $(`tab-${name}`)]));
+  const panels = Object.fromEntries(PARTS.map(name => [name, $(`${name}-panel`)]));
+  const head = dialog.querySelector('.sheet-head');
   const textBox = dialog.querySelector('.sheet-text');
   const bar = $('player');
   const audio = $('audio'); // the bar's place in the page is right before it
@@ -45,6 +50,8 @@ export function mountSheet({ player, requestClose }) {
   let modal = false;
   let turn = 0; // counts shows and hides, so a finished exit knows if it is still wanted
   let tab = 'lyrics';
+  let kept = null; // the height that a change of tabs keeps: of the text, and of the sheet with it
+  let room = 0; // how high the sheet can be
   let copiedTimer = 0;
 
   const lyrics = mountLyrics({
@@ -53,10 +60,11 @@ export function mountSheet({ player, requestClose }) {
     panel: panels.lyrics,
     sheet,
     scroller,
-    head: dialog.querySelector('.sheet-head'),
+    head,
     tabs,
     pinnedAt,
   });
+  const video = mountVideo({ player, panel: panels.youtube, onStart: uncoverVideo });
 
   // ---- content
 
@@ -114,7 +122,7 @@ export function mountSheet({ player, requestClose }) {
     } catch {
       if (track !== song) return;
       delete textBox.dataset.waiting;
-      for (const panel of Object.values(panels)) {
+      for (const panel of [panels.lyrics, panels.notes]) {
         const message = document.createElement('p');
         message.className = 'load-failed';
         message.textContent = LOAD_FAILED;
@@ -126,15 +134,20 @@ export function mountSheet({ player, requestClose }) {
   function render(song) {
     track = song;
     dialog.dataset.branch = song.branch;
-    dialog.classList.toggle('has-text', song.lyrics || song.notes);
+    const parts = PARTS.filter(name => song[name]);
+    dialog.classList.toggle('has-text', parts.length > 0);
     title.textContent = song.title;
     setJacket(jacket, song);
     credits.replaceChildren(...song.tags.map(creditTag));
     playButton.hidden = !song.audio;
     resetShare();
-    tabs.hidden = !(song.lyrics && song.notes);
+    for (const name of PARTS) tabButtons[name].hidden = !song[name];
+    tabs.hidden = parts.length < 2;
     fill(song);
-    selectTab(song.lyrics ? 'lyrics' : 'notes');
+    video.set(song);
+    kept = null;
+    keepHeight();
+    selectTab(parts[0] ?? 'lyrics');
     renderPlayState();
   }
 
@@ -188,7 +201,7 @@ export function mountSheet({ player, requestClose }) {
     }
   });
 
-  // ---- tabs (shown only when a song has both lyrics and notes)
+  // ---- tabs (shown only when a song has more than one part)
 
   function placeMarker() {
     const button = tabButtons[tab];
@@ -208,12 +221,15 @@ export function mountSheet({ player, requestClose }) {
 
   function selectTab(name) {
     tab = name;
-    for (const key of ['lyrics', 'notes']) {
+    dialog.dataset.tab = name;
+    for (const key of PARTS) {
       const selected = key === name;
       tabButtons[key].setAttribute('aria-selected', String(selected));
       tabButtons[key].tabIndex = selected ? 0 : -1;
       panels[key].hidden = !selected || !track[key];
     }
+    if (name === 'youtube') video.open();
+    else video.pause();
     placeMarker();
   }
 
@@ -222,20 +238,52 @@ export function mountSheet({ player, requestClose }) {
     return panels[tab].offsetTop - tabs.offsetHeight - parseFloat(getComputedStyle(tabs).marginBottom);
   }
 
+  /** A shorter part leaves the sheet as high as it was, if there is room: the tabs stay under the finger. */
+  function keepHeight() {
+    textBox.style.minHeight = kept ? `${Math.max(0, kept.text - Math.max(0, Math.floor(kept.sheet - room)))}px` : '';
+  }
+
+  // The window and the player bar decide how much room there is.
+  new ResizeObserver(([entry]) => {
+    room = entry.contentRect.height;
+    keepHeight();
+  }).observe(dialog);
+
   /** The visitor chose a tab. */
   function chooseTab(name) {
     if (name === tab) return;
+    const at = scroller.scrollTop;
+    const height = scroller.clientHeight;
+    const whole = sheet.offsetHeight;
+    const move = moveFrom([head, tabs]);
     selectTab(name);
-    // If the tabs are pinned at the top, the new text starts right below them.
-    scroller.scrollTop = Math.min(scroller.scrollTop, pinnedAt());
+    // If the tabs are pinned at the top, the new part starts right below them. A video is
+    // brought into view, as far as the tabs leave room for it.
+    const top = Math.min(Math.max(at, name === 'youtube' ? video.end() - height : 0), pinnedAt());
+    const below = parseFloat(getComputedStyle(scroller).paddingBottom);
+    kept = { text: top + height - textBox.offsetTop - below, sheet: whole };
+    keepHeight();
+    scroller.scrollTop = top;
+    move({ duration: 320, easing: EASE_OUT });
     run(panels[name], FADE_IN, { duration: 220, easing: 'ease-out' });
+  }
+
+  /** The video starts: what the player bar or a scroll has covered of it comes into view. */
+  function uncoverVideo() {
+    const top = video.end() - scroller.clientHeight;
+    if (top - scroller.scrollTop < 1) return;
+    const move = moveFrom([head, tabs, panels.youtube]);
+    scroller.scrollTop = top;
+    move({ duration: 320, easing: EASE_OUT });
   }
 
   for (const [name, button] of Object.entries(tabButtons)) {
     button.addEventListener('click', () => chooseTab(name));
   }
   tabs.addEventListener('keydown', event => {
-    const name = { ArrowLeft: 'lyrics', Home: 'lyrics', ArrowRight: 'notes', End: 'notes' }[event.key];
+    const parts = PARTS.filter(name => track[name]);
+    const at = parts.indexOf(tab);
+    const name = { ArrowLeft: parts[at - 1], ArrowRight: parts[at + 1], Home: parts[0], End: parts.at(-1) }[event.key];
     if (!name) return;
     event.preventDefault();
     chooseTab(name);
@@ -284,12 +332,14 @@ export function mountSheet({ player, requestClose }) {
     root.classList.remove('sheet-open');
     stop(sheet);
     stop(scrim);
+    video.clear();
     clearTimeout(copiedTimer);
   }
 
   async function hide({ animate = true } = {}) {
     if (!shown) return;
     shown = false;
+    video.pause();
     const mine = ++turn;
     if (animate) {
       await Promise.all([

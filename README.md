@@ -39,7 +39,7 @@ AIが作業する時は、先に [AGENTS.md](AGENTS.md)（本人の指定の記�
 
 ## 歌詞・ノーツ・曲を直す
 
-歌詞とProduction notesは、GitHubの画面で [曲ごとのMarkdown](content/songs/) を直すだけで公開される。歌う時間（`lyrics.lrc`）は一緒に直さなくてよい。曲を足す手順は [docs/CONTENT.md](docs/CONTENT.md)。
+歌詞とProduction notesは、GitHubの画面で [曲ごとのMarkdown](content/songs/) を直すだけで公開される。歌う時間（`lyrics.lrc`）は一緒に直さなくてよい。曲やYouTubeの動画を足す手順は [docs/CONTENT.md](docs/CONTENT.md)。
 
 ## 公開
 
@@ -58,11 +58,12 @@ node scripts/make-icons.mjs          # ファビコンとホーム画面のア�
 
 ## しくみ
 
-- 年表と曲のページは、作る時にHTMLへ書き出す。スクリプトが動かなくても、曲名の一覧・歌詞・ノーツ・音源を使える。
+- 年表と曲のページは、作る時にHTMLへ書き出す。スクリプトが動かなくても、曲名の一覧・歌詞・ノーツ・音源を使える。動画はYouTubeへのリンクになる。
 - 曲を開くとアドレスが `/songs/<曲ID>/` に変わる。そのアドレスを直接開いても同じ画面になる。以前の `?song=<曲ID>` も使える。
 - 日本語の書体は、その画面に出る文字だけをGoogle Fontsから受け取る（`src/app/fonts.js`）。
 - 音はページに1つだけの `<audio>` で鳴らす（`src/app/player.js`）。画面の各部分はその状態を映すだけなので、2曲が同時に鳴ることはない。
 - 再生中は、歌っている行が光る（`src/app/lyrics.js`）。時間は `lyrics.lrc` にあり、作る時に `lyrics.md` の行と言葉で突き合わせる（`scripts/lib/timing.mjs`）。歌詞を直しても、似ている行には時間がつく。つかない行は光らないだけで、公開は止まらない。
+- 動画のある曲（`data/tracks.json` の `youtubeUrl`）には「YouTube」のタブが出る（`src/app/video.js`）。タブを開くまで、YouTubeには何も取りに行かない。曲と動画は同時に鳴らない。片方を再生すると、もう片方は一時停止する。
 - 音源は、音を変えずに包みなおして配信する（`scripts/lib/mp3.mjs`）。ファイルに埋め込まれた歌詞と絵を外し、歌詞が光る曲は、再生位置を動かしても時間がずれない並びにする。
 - 枝の線は、行が実際に置かれた位置から描く（`src/graph.js`）。
 
@@ -78,5 +79,6 @@ node scripts/make-icons.mjs          # ファビコンとホーム画面のア�
 
 - 歌詞は本人のSunoのページから（`sources/suno-lyrics.json`）。feliceの歌詞は取得していない。
 - Production notesのうち8曲は、本人のポートフォリオの本文を転記した。元のURLは `data/tracks.json`、転記した時の本文は `sources/production-notes.json`。
+- 動画は本人のYouTubeチャンネル [songs by nozomitaguchi](https://www.youtube.com/@songs_by_nozomitaguchi) のもの。2027-01-02の時点で11本。題名が同じで、長さも音源と1秒以内で合うことを確かめて、曲と結びつけた。
 - ジャケットは、8曲がポートフォリオの画像、ほかはタイトルなどをもとに同じ水彩の調子で作ったもの（`sources/jackets/`）。
 - 書体・ヘッダー・フッター・配色はポートフォリオに合わせている（Quicksand / Zen Kaku Gothic New）。

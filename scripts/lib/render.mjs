@@ -2,6 +2,7 @@
 // sheet of a song page, and the small data block the scripts read.
 import { escapeHtml, scriptJson, site } from './head.mjs';
 import { eventLabel, eventYear } from './timeline.mjs';
+import { videoLink, videoOf } from './youtube.mjs';
 
 /** What each credit tag says, for people who hear the page instead of seeing it. */
 const CREDIT_WORDS = { '#Music': '作曲', '#Lyrics': '作詞' };
@@ -44,13 +45,20 @@ export const treeRows = rows => rows.map(row => (row.kind === 'song' ? songRow(r
 export function detailValues(row, content, jacketOf = () => null) {
   const track = row?.track;
   const { lyrics = '', notes = '' } = (track && content[track.id]) || {};
-  const hasLyrics = Boolean(track?.lyricsByOwner && lyrics);
-  const hasNotes = Boolean(notes);
+  const video = track && videoOf(track);
   const jacket = track && jacketOf(track);
   const hidden = condition => (condition ? ' hidden' : '');
+
+  // What there is to read and to watch, in the order of the tabs. The first one is in view.
+  const parts = { lyrics: Boolean(track?.lyricsByOwner && lyrics), notes: Boolean(notes), youtube: Boolean(video) };
+  const present = Object.keys(parts).filter(name => parts[name]);
+  const first = present[0] ?? 'lyrics';
+  const tab = name =>
+    ` aria-selected="${name === first}"${name === first ? '' : ' tabindex="-1"'}${hidden(present.length && !parts[name])}`;
+  const panelHidden = name => hidden(name !== first || !parts[name]);
   return {
     detailOpen: track ? ' open' : '',
-    detailClass: hasLyrics || hasNotes ? 'has-text' : '',
+    detailClass: present.length ? 'has-text' : '',
     detailBranch: row?.branch ?? 'main',
     detailSong: track ? escapeHtml(track.id) : '',
     detailTitleTag: track ? 'h1' : 'h2',
@@ -62,15 +70,16 @@ export function detailValues(row, content, jacketOf = () => null) {
     detailNoScriptAudio: track?.audioSrc
       ? `<noscript><audio controls preload="none" src="${escapeHtml(track.audioSrc)}"></audio></noscript>`
       : '',
-    detailTabsHidden: hidden(!(hasLyrics && hasNotes)),
-    lyricsSelected: String(hasLyrics || !hasNotes),
-    notesSelected: String(!hasLyrics && hasNotes),
-    lyricsTabIndex: hasLyrics || !hasNotes ? '' : ' tabindex="-1"',
-    notesTabIndex: !hasLyrics && hasNotes ? '' : ' tabindex="-1"',
-    lyricsHidden: hidden(!hasLyrics),
-    notesHidden: hidden(hasLyrics || !hasNotes),
-    detailLyrics: hasLyrics ? lyrics : '',
+    detailTabsHidden: hidden(present.length < 2),
+    lyricsTab: tab('lyrics'),
+    notesTab: tab('notes'),
+    youtubeTab: tab('youtube'),
+    lyricsHidden: panelHidden('lyrics'),
+    notesHidden: panelHidden('notes'),
+    youtubeHidden: panelHidden('youtube'),
+    detailLyrics: parts.lyrics ? lyrics : '',
     detailNotes: notes,
+    detailYoutube: video ? videoLink(video) : '',
   };
 }
 
@@ -93,6 +102,7 @@ export function runtimeData({ rows, content, contentUrl, jacketOf, coverOf }) {
         cover: coverOf(track),
         lyrics: Boolean(track.lyricsByOwner && text.lyrics),
         notes: Boolean(text.notes),
+        youtube: videoOf(track),
       };
     });
   return scriptJson({ site: site.url, content: contentUrl, tracks });

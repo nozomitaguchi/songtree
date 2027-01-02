@@ -97,12 +97,14 @@
       </div>
       <div class="sheet-text">
         <div id="detail-tabs" role="tablist" aria-label="曲の情報"{{detailTabsHidden}}>
-          <button id="tab-lyrics" type="button" role="tab" aria-controls="lyrics-panel" aria-selected="{{lyricsSelected}}"{{lyricsTabIndex}}>歌詞</button>
-          <button id="tab-notes" type="button" role="tab" aria-controls="notes-panel" aria-selected="{{notesSelected}}"{{notesTabIndex}}>Production notes</button>
+          <button id="tab-lyrics" type="button" role="tab" aria-controls="lyrics-panel"{{lyricsTab}}>歌詞</button>
+          <button id="tab-notes" type="button" role="tab" aria-controls="notes-panel"{{notesTab}}>Production notes</button>
+          <button id="tab-youtube" type="button" role="tab" aria-controls="youtube-panel"{{youtubeTab}}>YouTube</button>
           <span class="tab-marker" aria-hidden="true"></span>
         </div>
         <section id="lyrics-panel" class="song-markdown" role="tabpanel" aria-labelledby="tab-lyrics"{{lyricsHidden}}>{{detailLyrics}}</section>
         <section id="notes-panel" class="song-markdown" role="tabpanel" aria-labelledby="tab-notes"{{notesHidden}}>{{detailNotes}}</section>
+        <section id="youtube-panel" role="tabpanel" aria-labelledby="tab-youtube"{{youtubeHidden}}>{{detailYoutube}}</section>
       </div>
     </div>
   </div>

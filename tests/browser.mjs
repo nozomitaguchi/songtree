@@ -11,8 +11,9 @@ import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { build } from '../scripts/build.mjs';
 import { launchBrowser } from '../scripts/lib/browser.mjs';
-import { site } from '../scripts/lib/head.mjs';
+import { scriptJson, site } from '../scripts/lib/head.mjs';
 import { createSiteServer } from '../scripts/serve.mjs';
+import { standInForYouTube } from './youtube-stand-in.mjs';
 
 const SIZES = {
   phone: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
@@ -47,10 +48,15 @@ after(async () => {
 
 const addressOf = id => `${home}songs/${id}/`;
 
-/** A visitor on a device of the given size. Anything the page complains about fails the test. */
-async function visit(t, path = '', { size = 'computer', expected = [], ...options } = {}) {
+/**
+ * A visitor on a device of the given size. Anything the page complains about fails the test.
+ * `prepare` may change what the page will find; `youtube` is for the stand-in.
+ */
+async function visit(t, path = '', { size = 'computer', expected = [], prepare, youtube, ...options } = {}) {
   const context = await browser.newContext({ ...SIZES[size], permissions: ['clipboard-read', 'clipboard-write'], ...options });
   const page = await context.newPage();
+  page.askedOfYouTube = await standInForYouTube(context, youtube);
+  await prepare?.(page);
   page.setDefaultTimeout(8000);
   const problems = [];
   const note = text => {
@@ -470,6 +476,290 @@ describe('the lyrics follow the song', { concurrency: true }, () => {
   });
 });
 
+describe('the video of a song', { concurrency: true }, () => {
+  const ID = 'dQw4-_9WgXc'; // of no video in particular
+
+  /** A visit to the site as it would be if only these songs had a video: { id: what else is different } */
+  const visitWith = (t, given, path = '', options = {}) =>
+    visit(t, path, {
+      ...options,
+      prepare: page =>
+        page.route(`${home}**`, async route => {
+          if (route.request().resourceType() !== 'document') return route.continue();
+          const response = await route.fetch();
+          const body = (await response.text()).replace(/(?<=id="songtree-data">)[\s\S]*?(?=<\/script>)/, json => {
+            const data = JSON.parse(json);
+            for (const track of data.tracks) Object.assign(track, { youtube: track.id in given ? ID : null }, given[track.id]);
+            return scriptJson(data);
+          });
+          await route.fulfill({ response, body });
+        }),
+    });
+
+  const tabs = page => page.locator('#detail-tabs button:visible').allInnerTexts();
+  /** The player, once it can be seen. */
+  async function player(page) {
+    await page.locator('.video iframe[data-here]').waitFor();
+    return page.frames().find(frame => frame.url().startsWith('https://www.youtube-nocookie.com/'));
+  }
+  const videoBecomes = (frame, wanted, options) => // polling works out of sight too
+    frame.waitForFunction(wanted => document.body.dataset.state === String(wanted), wanted, { polling: 40, ...options });
+  /** Starts the video with the button in the player. Chrome ignores a press on a frame that has only just come or moved. */
+  async function press(frame) {
+    for (let tries = 0; tries < 8; tries++) {
+      await frame.locator('button').click();
+      const started = await videoBecomes(frame, 1, { timeout: 400 }).then(() => true, () => false);
+      if (started) return;
+    }
+    assert.fail('the player does not take the press');
+  }
+
+  test('has a tab where there is one, and YouTube is asked for nothing before it is opened', async t => {
+    const page = await visitWith(t, { supira: {} });
+    await row(page, 'matane').click();
+    await becomes(page, { sheet: song('matane').title });
+    assert.deepEqual(await tabs(page), ['歌詞', 'Production notes']);
+    await atRest(page);
+    await page.keyboard.press('Escape');
+    await becomes(page, closed);
+
+    await row(page, 'supira').click();
+    await becomes(page, { sheet: song('supira').title });
+    assert.deepEqual(await tabs(page), ['歌詞', 'Production notes', 'YouTube']);
+    await atRest(page);
+    assert.deepEqual(page.askedOfYouTube, []);
+    const visited = await page.evaluate(() => history.length);
+
+    await page.locator('#tab-youtube').click();
+    const frame = await player(page);
+    const { pathname, searchParams } = new URL(frame.url());
+    assert.equal(pathname, `/embed/${ID}`);
+    assert.equal(searchParams.get('origin'), new URL(home).origin);
+    assert.ok(!searchParams.has('autoplay'));
+    assert.equal(page.askedOfYouTube.length, 2, 'the picture and the player');
+    assert.equal(await page.evaluate(() => history.length), visited, 'Back still leads to the tree');
+    await page.goBack();
+    await becomes(page, { ...closed, url: home });
+    assert.equal(await page.locator('iframe').count(), 0);
+  });
+
+  test('and the song are never heard together', async t => {
+    const page = await visitWith(t, { supira: {} }, 'songs/supira/');
+    await page.locator('#detail-play').click();
+    await becomes(page, { playing: true });
+    await page.locator('#tab-youtube').click();
+    const frame = await player(page);
+    await becomes(page, { playing: true });
+
+    await press(frame);
+    await becomes(page, { playing: false, bar: song('supira').title });
+    await page.locator('#toggle-play').click();
+    await becomes(page, { playing: true });
+    await videoBecomes(frame, 2);
+
+    await press(frame);
+    await becomes(page, { playing: false });
+    await page.locator('#tab-lyrics').click();
+    await videoBecomes(frame, 2);
+    await page.locator('#tab-youtube').click();
+    assert.ok(await page.locator('.video iframe[data-here]').isVisible(), 'it waits where it was');
+    assert.equal(page.askedOfYouTube.length, 2, 'and is not fetched again');
+  });
+
+  test('goes when its song goes', async t => {
+    const next = songs[songs.indexOf(song('supira')) + 1];
+    const page = await visitWith(t, { supira: {}, [next.id]: {} }, 'songs/supira/');
+    await page.locator('#detail-play').click();
+    await becomes(page, { playing: true });
+    await page.locator('#tab-youtube').click();
+    await player(page);
+    await page.locator('#next-track').click();
+    await becomes(page, { playing: true, sheet: next.title });
+    assert.equal(await page.locator('iframe').count(), 0);
+    assert.equal(await page.locator('#tab-youtube').getAttribute('aria-selected'), 'false');
+
+    await page.locator('#tab-youtube').click();
+    const frame = await player(page);
+    await press(frame);
+    await becomes(page, { playing: false });
+    await page.locator('#close-detail').click();
+    await becomes(page, closed);
+    await atRest(page);
+    assert.equal(await page.locator('iframe').count(), 0);
+  });
+
+  test('starts with the first tap, also when the player is still on its way', async t => {
+    let arrive;
+    const page = await visitWith(t, { supira: {} }, 'songs/supira/', { youtube: { until: new Promise(resolve => (arrive = resolve)) } });
+    await page.locator('#detail-play').click();
+    await becomes(page, { playing: true });
+    const atOnce = await page.evaluate(() => {
+      document.getElementById('tab-youtube').click();
+      return getComputedStyle(document.querySelector('.video .spinner')).opacity;
+    });
+    assert.equal(atOnce, '0', 'the ring is for a player that lets itself be waited for');
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('.video .spinner')).opacity === '1');
+    await page.locator('.video').click();
+    await becomes(page, { playing: true });
+    arrive();
+    await videoBecomes(await player(page), 1);
+    await becomes(page, { playing: false });
+  });
+
+  test('is shown even if the player never says a word', async t => {
+    const page = await visitWith(t, { supira: {} }, 'songs/supira/', { youtube: { answers: false } });
+    await page.locator('#tab-youtube').click();
+    await player(page);
+  });
+
+  test('can be reached with the keyboard', async t => {
+    const page = await visitWith(t, { supira: {} }, 'songs/supira/');
+    await becomes(page, { sheet: song('supira').title, modal: true });
+    await page.locator('#tab-lyrics').focus();
+    const now = () => page.evaluate(() => [...document.querySelectorAll('#detail-tabs [aria-selected="true"]')].map(tab => tab.id));
+    for (const [key, tab] of [['End', 'youtube'], ['ArrowRight', 'youtube'], ['ArrowLeft', 'notes'], ['ArrowLeft', 'lyrics'], ['ArrowLeft', 'lyrics'], ['ArrowRight', 'notes'], ['ArrowRight', 'youtube'], ['Home', 'lyrics']]) {
+      await page.keyboard.press(key);
+      assert.deepEqual(await now(), [`tab-${tab}`], key);
+      assert.equal(await page.evaluate(() => document.activeElement.id), `tab-${tab}`);
+    }
+  });
+
+  test('is there at once where a song has nothing to read', async t => {
+    const page = await visitWith(t, { supira: { lyrics: false, notes: false } });
+    await row(page, 'supira').click();
+    await becomes(page, { sheet: song('supira').title });
+    assert.deepEqual(await tabs(page), []);
+    await player(page);
+    await page.goBack();
+    await becomes(page, closed);
+    await row(page, 'matane').click();
+    await becomes(page, { sheet: song('matane').title });
+    assert.deepEqual(await tabs(page), ['歌詞', 'Production notes']);
+    await page.locator('#lyrics-panel').waitFor(); // its text may still be on its way
+  });
+
+  const LOWEST = { viewport: { width: 750, height: 332 }, isMobile: true, hasTouch: true };
+  const WINDOWS = {
+    'a small phone': { viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true },
+    'a phone': SIZES.phone,
+    'a phone with the bars of Safari': { viewport: { width: 390, height: 664 }, isMobile: true, hasTouch: true },
+    'a phone on its side': SIZES['phone on its side'],
+    'a phone on its side with the bars of Safari': LOWEST,
+    'a window of 620 x 480': { viewport: { width: 620, height: 480 } },
+    'a window of 1024 x 600': { viewport: { width: 1024, height: 600 } },
+    'a tablet': SIZES.tablet,
+    'a computer': SIZES.computer,
+    'a large screen': { viewport: { width: 1920, height: 1080 } },
+  };
+  for (const [name, options] of Object.entries(WINDOWS)) {
+    test(`can be seen as a whole, and the sheet keeps its height (${name})`, async t => {
+      const page = await visitWith(t, { supira: {} }, 'songs/supira/', options);
+      const places = () =>
+        page.evaluate(() => {
+          const box = selector => document.querySelector(selector)?.getBoundingClientRect() ?? {};
+          const scroller = document.getElementById('sheet-scroll');
+          const [view, tabs, video, frame, bar] = ['#sheet-scroll', '#detail-tabs', '.video', '.video iframe', '#player'].map(box);
+          return {
+            height: box('.sheet').height,
+            hidden: Math.max(tabs.bottom - video.top, video.bottom - view.bottom, bar.height && video.bottom - bar.top, 0),
+            player: [frame.width, frame.height],
+            spill: Math.max(scroller.scrollWidth - scroller.clientWidth, document.documentElement.scrollWidth - innerWidth),
+          };
+        });
+      const look = async ({ hidden = 0 } = {}) => {
+        await page.locator('#tab-lyrics').click();
+        await atRest(page);
+        const { height } = await places();
+        await page.locator('#tab-youtube').click();
+        await player(page);
+        await atRest(page);
+        const now = await places();
+        const seen = JSON.stringify(now);
+        assert.equal(now.height, height, seen);
+        assert.ok(now.hidden <= hidden, seen);
+        assert.ok(now.spill <= 0, seen);
+        assert.ok(Math.min(...now.player) >= 200, `YouTube asks for 200 x 200: ${seen}`);
+      };
+      await becomes(page, { sheet: song('supira').title, modal: true });
+      await page.locator('#tab-notes').click(); // so that the first look at the video is a change of tabs too
+      await look();
+      await page.locator('#detail-play').click();
+      await becomes(page, { playing: true });
+      await look(options === LOWEST && { hidden: 50 }); // no room for 200 pixels below the tabs ...
+      await press(await player(page));
+      await becomes(page, { playing: false });
+      await atRest(page);
+      const { hidden } = await places();
+      assert.equal(hidden, 0, 'a video that runs is seen as a whole'); // ... but there is without them
+    });
+  }
+
+  test('comes into view when it starts, if the player bar has covered it meanwhile', async t => {
+    const page = await visitWith(t, { supira: {} }, 'songs/supira/', WINDOWS['a phone with the bars of Safari']);
+    await page.locator('#tab-youtube').click();
+    const frame = await player(page);
+    const covered = () =>
+      page.evaluate(() => document.querySelector('.video').getBoundingClientRect().bottom - document.getElementById('sheet-scroll').getBoundingClientRect().bottom);
+    await page.locator('#detail-play').click();
+    await becomes(page, { playing: true });
+    await atRest(page);
+    assert.ok((await covered()) > 20);
+    await press(frame);
+    await becomes(page, { playing: false });
+    await atRest(page);
+    assert.ok((await covered()) < 0);
+  });
+
+  test('the sheet keeps its height only as far as there is room for it', async t => {
+    const page = await visitWith(t, { supira: {} }, 'songs/supira/', { size: 'phone' });
+    await page.locator('#tab-youtube').click();
+    await player(page);
+    await atRest(page);
+    const now = () =>
+      page.evaluate(() => {
+        const scroller = document.getElementById('sheet-scroll');
+        return { height: document.querySelector('.sheet').offsetHeight, empty: scroller.scrollHeight - scroller.clientHeight };
+      });
+    const before = await now();
+    assert.equal(before.empty, 0);
+    // The player bar takes some of the room, and there is nothing below the video to scroll to.
+    await page.locator('#detail-play').click();
+    await becomes(page, { playing: true });
+    await atRest(page);
+    const withBar = await now();
+    assert.ok(withBar.height < before.height);
+    assert.equal(withBar.empty, 0);
+    await page.locator('#close-player').click();
+    await becomes(page, { bar: null });
+    await atRest(page);
+    assert.deepEqual(await now(), before);
+    // So too in another window, e.g. when the video has been on the full screen or the phone was turned.
+    const { width, height } = page.viewportSize();
+    const resize = async size => {
+      await page.setViewportSize(size);
+      await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))); // the page has seen it
+      await atRest(page);
+    };
+    await resize({ width, height: height - 150 });
+    assert.equal((await now()).empty, 0);
+    await resize({ width: height, height: width });
+    await resize({ width, height });
+    assert.deepEqual(await now(), before);
+  });
+
+  test('when less motion is asked for, the tab changes without any', async t => {
+    const page = await visitWith(t, { supira: {} }, 'songs/supira/', { reducedMotion: 'reduce' });
+    await becomes(page, { sheet: song('supira').title, modal: true });
+    const moving = await page.evaluate(() => {
+      document.getElementById('tab-youtube').click();
+      const timings = document.getAnimations().map(animation => animation.effect.getTiming());
+      return timings.filter(({ duration, iterations }) => duration > 1 && iterations < Infinity).length;
+    });
+    assert.equal(moving, 0);
+    await player(page);
+  });
+});
+
 describe('the player', { concurrency: true }, () => {
   const seekToEnd = async page => {
     await page.waitForFunction(() => document.getElementById('audio').duration > 0);
@@ -631,6 +921,13 @@ describe('circumstances', { concurrency: true }, () => {
     await page.locator('#close-detail').click();
     await page.waitForURL(home);
     assert.ok(await page.locator('.song-link').first().isVisible());
+  });
+
+  test('without scripts the video of a song is a link', async t => {
+    const track = songs.find(track => track.youtubeUrl);
+    if (!track) return t.skip('no song has a video');
+    const page = await visit(t, `songs/${track.id}/`, { javaScriptEnabled: false });
+    assert.ok(await page.locator('#youtube-panel a').isVisible());
   });
 
   test('a browser without <dialog> gets the same plain pages', async t => {

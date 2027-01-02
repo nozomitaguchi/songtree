@@ -7,6 +7,7 @@ import { HOME_TITLE, songTitle } from '../src/app/titles.js';
 import { build } from '../scripts/build.mjs';
 import { escapeHtml, site } from '../scripts/lib/head.mjs';
 import { renderLyrics, renderSongContent } from '../scripts/lib/markdown.mjs';
+import { videoOf } from '../scripts/lib/youtube.mjs';
 
 const root = new URL('../', import.meta.url);
 const dist = path => new URL(`dist/${path}`, root);
@@ -59,6 +60,11 @@ describe('the data', () => {
     }
   });
 
+  test('a video belongs to one song', () => {
+    const videos = tracks.map(videoOf).filter(Boolean);
+    assert.equal(new Set(videos).size, videos.length);
+  });
+
   test('unconfirmed years stay unconfirmed', () => {
     assert.equal(new Set(events.map(event => event.id)).size, events.length);
     assert.equal(events[0].year, 1985);
@@ -104,6 +110,17 @@ describe('lyrics and Production notes', () => {
     }
   });
 
+  test('each song page leads to its video, and holds nothing that comes from YouTube', () => {
+    for (const track of tracks) {
+      const page = pages.get(track.id);
+      const video = videoOf(track);
+      const [, , panel] = element(page, 'youtube-panel');
+      assert.deepEqual([...panel.matchAll(/href="([^"]*)"/g)].map(match => match[1]), video ? [`https://www.youtube.com/watch?v=${video}`] : [], track.id);
+      assert.doesNotMatch(page, /<iframe|ytimg\.com|youtube-nocookie\.com/, track.id);
+    }
+    assert.doesNotMatch(home, /<iframe|ytimg\.com|youtube-nocookie\.com/);
+  });
+
   test('the data for the scripts says which texts exist, but does not contain them', () => {
     const [, json] = home.match(/id="songtree-data">([\s\S]*?)<\/script>/);
     const data = JSON.parse(json);
@@ -111,6 +128,7 @@ describe('lyrics and Production notes', () => {
     for (const track of data.tracks) {
       assert.equal(track.lyrics, Boolean(content[track.id].lyrics), track.id);
       assert.equal(track.notes, Boolean(content[track.id].notes), track.id);
+      assert.equal(track.youtube, videoOf(tracks.find(({ id }) => id === track.id)), track.id);
     }
   });
 });

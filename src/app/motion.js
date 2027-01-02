@@ -18,6 +18,23 @@ export function stop(element) {
 }
 
 /**
+ * Notes where the elements stand, and ends what `run` started on them. Once they have been
+ * given a new place, the function it returns lets each be seen moving there from the old one.
+ */
+export function moveFrom(elements) {
+  const places = () => elements.map(element => element.getBoundingClientRect().top);
+  const before = places();
+  elements.forEach(stop);
+  return ({ duration, easing }) => {
+    const ways = places().map((after, index) => before[index] - after);
+    for (const [index, way] of ways.entries()) {
+      if (Math.abs(way) < 1) continue;
+      run(elements[index], [{ transform: `translateY(${way}px)` }, { transform: 'none' }], { duration, easing });
+    }
+  };
+}
+
+/**
  * Animates the element and resolves when the animation is over. An exit keeps its last
  * frame (`hold`) so the element does not flash back before the caller hides it; the
  * caller then calls `stop`.

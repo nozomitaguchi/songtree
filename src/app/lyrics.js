@@ -3,7 +3,7 @@
 // Lyrics without these times are simply there to be read.
 
 import { lightAt, lightPlan, readTimes } from './light-plan.js';
-import { moving, run, stop } from './motion.js';
+import { moveFrom, moving } from './motion.js';
 
 const REST = 3000; // ms: after the visitor has scrolled, the sheet stays theirs at least this long
 const GLIDE = 'cubic-bezier(0.4, 0, 0.15, 1)';
@@ -109,18 +109,11 @@ export function mountLyrics({ player, song, panel, sheet, scroller, head, tabs, 
    */
   function glide(top) {
     const end = scroller.scrollHeight - scroller.clientHeight;
-    if (Math.abs(Math.min(top, end) - scroller.scrollTop) < 1) return; // it is there, or on its way
-    const parts = [head, tabs, panel];
-    const places = () => parts.map(part => part.getBoundingClientRect().top);
-    const before = places();
-    parts.forEach(stop);
+    const way = Math.abs(Math.min(top, end) - scroller.scrollTop);
+    if (way < 1) return; // it is there, or on its way
+    const move = moveFrom([head, tabs, panel]);
     scroller.scrollTop = top;
-    const ways = places().map((after, index) => before[index] - after);
-    const duration = Math.min(900, 560 + Math.max(...ways.map(Math.abs)) / 2);
-    for (const [index, way] of ways.entries()) {
-      if (Math.abs(way) < 1) continue;
-      run(parts[index], [{ transform: `translateY(${way}px)` }, { transform: 'none' }], { duration, easing: GLIDE });
-    }
+    move({ duration: Math.min(900, 560 + way / 2), easing: GLIDE });
   }
 
   // ---- what the visitor does on the sheet

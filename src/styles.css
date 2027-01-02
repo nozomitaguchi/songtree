@@ -1104,7 +1104,7 @@ main {
   line-height: 1.6;
 }
 
-/* Some songs have neither lyrics nor notes to show: their sheet ends with the buttons. */
+/* Some songs have nothing to read or to watch: their sheet ends with the buttons. */
 .has-text .sheet-text {
   margin-top: 30px;
 }
@@ -1119,6 +1119,12 @@ main {
 
 .sheet-text[data-waiting="typeface"] .song-markdown {
   visibility: hidden;
+}
+
+/* A video has no soft edge at its foot. */
+#detail[data-tab="youtube"] .sheet-scroll {
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 14px);
+  mask-image: linear-gradient(to bottom, transparent, #000 14px);
 }
 
 /* The tabs stay in reach while the text scrolls. */
@@ -1257,6 +1263,77 @@ main {
   font-weight: 400;
 }
 
+/*
+ * The song's video. YouTube's player comes when the tab is opened; until it can be seen,
+ * the picture of the video holds its place. YouTube asks for a height of at least 200
+ * pixels. On a phone that is a few more than the video has: a thin black edge, left outside.
+ */
+.video {
+  position: relative;
+  width: 100%;
+  min-height: 195px;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--line);
+}
+
+.video :is(img, iframe) {
+  position: absolute;
+  inset: -50% 0;
+  width: 100%;
+  height: 100%;
+  min-height: 200px;
+  margin: auto 0;
+  border: 0;
+}
+
+.video img {
+  object-fit: cover; /* cuts off the black bars of the picture */
+}
+
+/* A ring for a player that lets itself be waited for. The player then covers it. */
+.video .spinner {
+  inset: 0;
+  width: 44px;
+  height: 44px;
+  margin: auto;
+  border-width: 2px;
+  border-top-color: var(--paper);
+  background: rgba(30, 29, 25, 0.5);
+  opacity: 1;
+  animation: spin 0.9s linear infinite, appear 200ms ease-out 500ms backwards;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+.video iframe {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 240ms ease-out;
+}
+
+.video iframe[data-here] {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* Only without scripts. */
+.video-link {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.video-link a {
+  color: var(--branch-small);
+  text-underline-offset: 4px;
+}
+
 .load-failed {
   color: var(--muted);
   font-family: var(--system-type);
@@ -1326,7 +1403,7 @@ html.sheet-open {
   display: none;
 }
 
-.no-js .song-markdown[hidden]:not(:empty) {
+.no-js [role="tabpanel"][hidden]:not(:empty) {
   display: block !important;
   margin-top: 2.4em;
 }
@@ -1397,7 +1474,8 @@ html.sheet-open {
     transition-duration: 1ms !important;
   }
 
-  .play-toggle[data-state="loading"] .spinner {
+  .play-toggle[data-state="loading"] .spinner,
+  .video .spinner {
     animation-duration: 1.6s !important;
     animation-iteration-count: infinite !important;
   }
@@ -1498,6 +1576,13 @@ html.sheet-open {
   .song-markdown {
     font-size: 14px;
   }
+
+  /* From edge to edge of the sheet. */
+  .video {
+    width: calc(100% + 48px);
+    margin-inline: -24px;
+    border-radius: 0;
+  }
 }
 
 /* A phone held sideways: too low for the stack, wide enough for two columns. */
@@ -1592,6 +1677,23 @@ html.sheet-open {
 
   #detail-tabs {
     margin-bottom: 16px;
+  }
+
+  /* The lowest windows have no room for the tabs and a whole video: when it starts, they give way. */
+  #detail[data-tab="youtube"] #detail-tabs {
+    position: relative;
+  }
+
+  /* As large as it can be seen at once: what is left of the window below the tabs. */
+  .video {
+    --room: calc(100dvh - 118px - var(--safe-top));
+    width: min(max(356px, var(--room) * 16 / 9), 100%);
+    margin-inline: 0;
+    border-radius: 6px;
+  }
+
+  .has-player .video {
+    --room: calc(100dvh - 130px - var(--safe-top) - var(--dock, 72px) - var(--safe-bottom));
   }
 }
 

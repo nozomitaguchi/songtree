@@ -1,5 +1,5 @@
 // Small parts that are easy to get wrong: jackets that arrive late, the addresses of the
-// fonts, and what a page says about a song that has no pictures yet.
+// fonts and of videos, and what a page says about a song that has no pictures yet.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { before, describe, test } from 'node:test';
@@ -8,6 +8,7 @@ import { songHead } from '../scripts/lib/head.mjs';
 import { detailValues, fill } from '../scripts/lib/render.mjs';
 import { fingerprint, shareLines } from '../scripts/lib/share.mjs';
 import { makeRows } from '../scripts/lib/timeline.mjs';
+import { videoId, videoOf } from '../scripts/lib/youtube.mjs';
 
 const root = new URL('../', import.meta.url);
 const tracks = JSON.parse(await readFile(new URL('data/tracks.json', root), 'utf8'));
@@ -97,6 +98,48 @@ describe('fonts', () => {
   });
 });
 
+describe('the address of a video', () => {
+  const ID = 'dQw4-_9WgXc';
+
+  test('is understood however YouTube gives it', () => {
+    for (const address of [
+      `https://www.youtube.com/watch?v=${ID}`,
+      `https://youtu.be/${ID}?si=786WtCokm2IFklo4`,
+      `https://youtube.com/watch?v=${ID}&list=PL0123&t=12s`,
+      `https://m.youtube.com/watch?app=desktop&v=${ID}`,
+      `https://music.youtube.com/watch?v=${ID}`,
+      `https://youtube.com/shorts/${ID}?si=786WtCokm2IFklo4`,
+      `https://www.youtube.com/live/${ID}?feature=shared`,
+      `https://www.youtube.com/embed/${ID}`,
+    ]) {
+      assert.equal(videoId(address), ID, address);
+    }
+  });
+
+  test('of a channel, a list or another site is none', () => {
+    for (const address of [
+      'https://youtube.com/@songs_by_nozomitaguchi?si=786WtCokm2IFklo4',
+      'https://www.youtube.com/playlist?list=PL0123',
+      'https://www.youtube.com/watch',
+      'https://www.youtube.com/watch?v=too-short',
+      'https://youtu.be/',
+      `https://example.com/watch?v=${ID}`,
+      `https://www.youtube.com.example.com/watch?v=${ID}`,
+      ID,
+      '',
+    ]) {
+      assert.equal(videoId(address), null, address);
+    }
+  });
+
+  test('may be missing, but a wrong one stops the build and names the song', () => {
+    assert.equal(videoOf({ id: 'new' }), null);
+    assert.equal(videoOf({ id: 'new', youtubeUrl: null }), null);
+    assert.equal(videoOf({ id: 'new', youtubeUrl: `https://youtu.be/${ID}` }), ID);
+    assert.throws(() => videoOf({ id: 'new', youtubeUrl: 'https://youtube.com/@songs_by_nozomitaguchi' }), /^Error: new: youtubeUrl/);
+  });
+});
+
 describe('a song that was just added', () => {
   const track = { id: 'brand-new', title: 'あたらしい <曲>', lyricsByOwner: true, creatorCreditTags: ['#Music'], audioSrc: null };
   const stamp = path => `${path}?v=1`;
@@ -114,7 +157,27 @@ describe('a song that was just added', () => {
     assert.equal(values.detailTabsHidden, ' hidden');
     assert.equal(values.lyricsHidden, ' hidden');
     assert.equal(values.notesHidden, ' hidden');
+    assert.equal(values.youtubeHidden, ' hidden');
     assert.equal(values.detailJacketSrc, ' hidden');
+  });
+
+  test('has the tabs of what there is, and the first of them is open', () => {
+    const show = (texts, youtubeUrl) => {
+      const values = detailValues({ branch: 'main', track: { ...track, youtubeUrl } }, { 'brand-new': { lyrics: '', notes: '', ...texts } });
+      const names = ['lyrics', 'notes', 'youtube'];
+      return {
+        tabs: values.detailTabsHidden ? [] : names.filter(name => !values[`${name}Tab`].includes(' hidden')),
+        selected: names.filter(name => values[`${name}Tab`].includes('aria-selected="true"')),
+        open: names.filter(name => !values[`${name}Hidden`]),
+      };
+    };
+    const url = 'https://youtu.be/dQw4-_9WgXc';
+    const lyrics = '<p>空</p>';
+    const notes = '<p>ノート</p>';
+    assert.deepEqual(show({ lyrics, notes }, url), { tabs: ['lyrics', 'notes', 'youtube'], selected: ['lyrics'], open: ['lyrics'] });
+    assert.deepEqual(show({ notes }, url), { tabs: ['notes', 'youtube'], selected: ['notes'], open: ['notes'] });
+    assert.deepEqual(show({ lyrics }, null), { tabs: [], selected: ['lyrics'], open: ['lyrics'] });
+    assert.deepEqual(show({}, url), { tabs: [], selected: ['youtube'], open: ['youtube'] });
   });
 
   test('the template never shows a value that is missing', () => {
